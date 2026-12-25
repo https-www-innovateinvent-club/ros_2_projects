@@ -104,6 +104,10 @@ cd ~/ros2_ws/src
 ros2 pkg create --build-type ament_python my_robot
 ```
 
+> **Already did `jazzy-setup-demos.md`?** It created the same package, `my_robot`. Then **skip
+> the `ros2 pkg create` command**: the package exists, and the Gazebo files in this guide are
+> added next to your `talker` and `listener`. Keep your existing files and `entry_points`.
+
 Create the Gazebo folders and the empty files inside the package:
 ```bash
 cd ~/ros2_ws/src/my_robot
@@ -783,6 +787,10 @@ entry_points={
     ],
 },
 ```
+
+> If `setup.py` already has `entry_points` (for example `talker` and `listener` from
+> `jazzy-setup-demos.md`), do not replace them. Add this one line to the same list:
+> `'sim_keyboard = my_robot.sim_keyboard:main',`
 
 **4d — Build**
 ```bash
