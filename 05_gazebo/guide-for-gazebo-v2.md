@@ -20,13 +20,13 @@
 │   │   GAZEBO     │ ←───────────────→ │      ROS2        │   │
 │   │  (physics)   │                   │  (your nodes)    │   │
 │   │              │   /cmd_vel   ←──  │  keyboard/Nav2   │   │
-│   │  robot.sdf   │   /odom      ──→  │                  │   │
+│   │  robot.urdf  │   /odom      ──→  │                  │   │
 │   │  world.sdf   │   /scan      ──→  │  RViz / SLAM     │   │
 │   └──────────────┘                   └──────────────────┘   │
 │                                                             │
 │   Phase 0  Installation                                     │
 │   Phase 1  Explore the Gazebo GUI                           │
-│   Phase 2  Build the robot (SDF)                            │
+│   Phase 2  Build the robot (URDF)                           │
 │   Phase 3  World with an obstacle + drive the robot         │
 │   Phase 4  Connect Gazebo to ROS2 (bridge) + keyboard drive │
 │   Phase 5  See the LiDAR and the camera in RViz2            │
@@ -107,15 +107,15 @@ ros2 pkg create --build-type ament_python my_robot
 Create the Gazebo folders and the empty files inside the package:
 ```bash
 cd ~/ros2_ws/src/my_robot
-mkdir -p models/my_robot worlds launch config
-touch models/my_robot/model.config models/my_robot/model.sdf worlds/obstacle_world.sdf
+mkdir -p urdf worlds launch config
+touch urdf/my_robot.urdf worlds/obstacle_world.sdf
 ```
 
-Check that all three files exist:
+Check that both files exist:
 ```bash
-ls models/my_robot worlds
+ls urdf worlds
 ```
-You should see `model.config  model.sdf` and `obstacle_world.sdf`. You fill them with code in Phase 2 and Phase 3.
+You should see `my_robot.urdf` and `obstacle_world.sdf`. You fill them with code in Phase 2 and Phase 3.
 
 ### Folder structure for Gazebo
 ```
@@ -125,18 +125,16 @@ my_robot/
 ├── my_robot/               ← PYTHON code (ROS nodes), not Gazebo files
 │   ├── __init__.py
 │   └── sim_keyboard.py     ← W A S D drive node (Phase 4)
-├── models/
-│   └── my_robot/           ← the Gazebo model (folder name = model name)
-│       ├── model.sdf       ← robot: links, joints, sensors, plugins
-│       └── model.config    ← metadata
+├── urdf/
+│   └── my_robot.urdf       ← the robot: links, joints, sensors, plugins
 ├── worlds/
 │   └── obstacle_world.sdf  ← world: ground, obstacles, includes the robot
-├── launch/                 ← sim / mapping / nav launch files (Phase 9)
-└── config/                 ← gazebo.rviz (Phase 5)
+├── launch/                 ← rsp / sim / mapping / nav launch files
+└── config/                 ← gazebo.rviz (Phase 5), maps, parameters
 ```
 
-> **Two folders are both named `my_robot`:** `my_robot/my_robot/` holds Python code,
-> `my_robot/models/my_robot/` holds the Gazebo robot. They are not the same thing.
+> `my_robot/my_robot/` holds Python code (ROS nodes). The robot itself is the single file
+> `urdf/my_robot.urdf`. Worlds are `.sdf` files: SDF describes the world, URDF describes the robot.
 
 ---
 
@@ -192,26 +190,30 @@ gz model --list              # list models in the running world
 
 ---
 
-## Phase 2 — Build the Robot (SDF)
+## Phase 2 — Build the Robot (URDF)
 
-### What is SDF?
+### What is URDF?
 ```
 ┌─────────────────────────────────────────────────────┐
-│  SDF  = XML format Gazebo reads to build the robot  │
+│  URDF = XML format that describes a robot           │
+│         (ROS reads it, and Gazebo can read it too)  │
 │                                                     │
-│   model                                             │
+│   robot                                             │
+│    ├── material  (colors)                           │
 │    ├── link   (a rigid part: body, wheel, lidar)    │
 │    │     ├── inertial   (mass, inertia)             │
 │    │     ├── collision  (shape used by physics)     │
-│    │     ├── visual     (shape you see)             │
-│    │     └── sensor     (lidar, camera ...)         │
+│    │     └── visual     (shape you see)             │
 │    ├── joint  (connects two links: wheel, fixed)    │
-│    └── plugin (adds behavior: drive, odometry)      │
+│    └── gazebo (Gazebo only: sensors, plugins)       │
 └─────────────────────────────────────────────────────┘
 ```
 
-> SDF is for Gazebo. URDF is the ROS version used by RViz's robot model.
-> We only need SDF until Phase 9.
+> One file does both jobs. ROS tools (`robot_state_publisher`, RViz's RobotModel) read the
+> links and joints. Gazebo reads the same file and converts it to SDF by itself. The parts
+> only Gazebo understands (the LiDAR, the camera, the drive plugin, wheel friction) sit
+> inside `<gazebo>` tags, which ROS ignores. The **world** (Phase 3) is still an `.sdf` file,
+> because URDF cannot describe a world.
 
 ### The robot we build
 The model copies the look of the real robot: a grey body with a white top plate, 4 black
@@ -236,120 +238,199 @@ LiDAR and a camera.
 > later, change the numbers at the top of the `wheel` links and the `DiffDrive`
 > `wheel_separation` and `wheel_radius`.
 
-### Step 0 — Create the model folder and the two files
-The Gazebo model is a **folder named `my_robot` inside `models/`** (which is inside the
-package `my_robot`). It needs exactly two files: `model.config` and `model.sdf`.
-
+### Step 0 — Create the file
 ```bash
-mkdir -p ~/ros2_ws/src/my_robot/models/my_robot
-cd ~/ros2_ws/src/my_robot/models/my_robot
-touch model.config model.sdf
-ls
+mkdir -p ~/ros2_ws/src/my_robot/urdf
+touch ~/ros2_ws/src/my_robot/urdf/my_robot.urdf
 ```
-`ls` must print exactly `model.config  model.sdf`.
+(If you did the Phase 0 `touch` command, the file already exists. That is fine.)
 
 ```
 my_robot/                      ← ROS package
-└── models/
-    └── my_robot/              ← the new folder (Gazebo model)
-        ├── model.config       ← Step 1: paste here
-        └── model.sdf          ← Step 2: paste here
+└── urdf/
+    └── my_robot.urdf          ← Step 1: paste here
 ```
 
-### Step 1 — `models/my_robot/model.config`
-Gazebo needs this file to find the model.
+### Step 1 — `urdf/my_robot.urdf`
 ```xml
 <?xml version="1.0"?>
-<model>
-  <name>my_robot</name>
-  <version>1.0</version>
-  <sdf version="1.9">model.sdf</sdf>
-  <description>4-wheel skid-steer robot</description>
-</model>
-```
+<!-- The robot: links, joints, sensors and the drive plugin (ROS and Gazebo both read this file).
+     base_link = body centre at axle height. +x = front (camera side). Sizes are estimates. -->
+<robot name="my_robot">
+  <material name="grey"><color rgba="0.45 0.47 0.50 1"/></material>
+  <material name="orange"><color rgba="0.85 0.40 0.10 1"/></material>
+  <material name="white"><color rgba="0.93 0.93 0.95 1"/></material>
+  <material name="black"><color rgba="0.08 0.08 0.08 1"/></material>
+  <material name="green"><color rgba="0.10 0.55 0.20 1"/></material>
+  <material name="silver"><color rgba="0.55 0.55 0.58 1"/></material>
+  <material name="red"><color rgba="0.9 0.2 0.2 1"/></material>
 
-> **Gotcha:** the file name must be exactly `model.config`. A trailing space in the
-> name (`model.config `) makes Gazebo say it cannot find the model.
+  <link name="base_link">
+    <inertial><mass value="2.5"/><inertia ixx="0.00935" iyy="0.0151" izz="0.0224" ixy="0" ixz="0" iyz="0"/></inertial>
+    <visual name="body">
+      <origin xyz="0 0 0.01" rpy="0 0 0"/>
+      <geometry><box size="0.24 0.2 0.07"/></geometry>
+      <material name="grey"/>
+    </visual>
+    <collision name="body_c">
+      <origin xyz="0 0 0.01" rpy="0 0 0"/>
+      <geometry><box size="0.24 0.2 0.07"/></geometry>
+    </collision>
+    <visual name="nose_front">
+      <origin xyz="0.14 0 0.005" rpy="0 0 0"/>
+      <geometry><box size="0.04 0.14 0.06"/></geometry>
+      <material name="grey"/>
+    </visual>
+    <collision name="nose_front_c">
+      <origin xyz="0.14 0 0.005" rpy="0 0 0"/>
+      <geometry><box size="0.04 0.14 0.06"/></geometry>
+    </collision>
+    <visual name="nose_rear">
+      <origin xyz="-0.14 0 0.005" rpy="0 0 0"/>
+      <geometry><box size="0.04 0.14 0.06"/></geometry>
+      <material name="grey"/>
+    </visual>
+    <collision name="nose_rear_c">
+      <origin xyz="-0.14 0 0.005" rpy="0 0 0"/>
+      <geometry><box size="0.04 0.14 0.06"/></geometry>
+    </collision>
+    <visual name="under_plate">
+      <origin xyz="0 0 -0.03" rpy="0 0 0"/>
+      <geometry><box size="0.27 0.19 0.008"/></geometry>
+      <material name="orange"/>
+    </visual>
+    <visual name="top_plate">
+      <origin xyz="0 0 0.05" rpy="0 0 0"/>
+      <geometry><box size="0.22 0.18 0.01"/></geometry>
+      <material name="white"/>
+    </visual>
+    <visual name="arm_post">
+      <origin xyz="-0.04 0 0.145" rpy="0 0 0"/>
+      <geometry><box size="0.02 0.02 0.18"/></geometry>
+      <material name="grey"/>
+    </visual>
+    <visual name="arm_beam">
+      <origin xyz="0.02 0 0.235" rpy="0 0 0"/>
+      <geometry><box size="0.12 0.02 0.02"/></geometry>
+      <material name="grey"/>
+    </visual>
+    <visual name="power_bank">
+      <origin xyz="-0.04 -0.05 0.065" rpy="0 0 0"/>
+      <geometry><box size="0.1 0.06 0.02"/></geometry>
+      <material name="black"/>
+    </visual>
+    <visual name="pi_board">
+      <origin xyz="0 0.104 0.01" rpy="0 0 0"/>
+      <geometry><box size="0.085 0.004 0.056"/></geometry>
+      <material name="green"/>
+    </visual>
+    <visual name="pi_usb">
+      <origin xyz="0.01 0.104 0.044" rpy="0 0 0"/>
+      <geometry><box size="0.04 0.004 0.012"/></geometry>
+      <material name="silver"/>
+    </visual>
+  </link>
 
-### Step 2 — `models/my_robot/model.sdf`
-```xml
-<?xml version="1.0"?>
-<sdf version="1.9">
-  <model name="my_robot">
-    <!-- ESTIMATED sizes from photos. base_link = body centre at axle height. +x = front (camera side). -->
-    <link name="base_link">
-      <inertial><mass>2.5</mass>
-        <inertia><ixx>0.00935</ixx><iyy>0.0151</iyy><izz>0.0224</izz></inertia></inertial>
-      <collision name="body_c"><pose>0 0 0.01 0 0 0</pose><geometry><box><size>0.24 0.2 0.07</size></box></geometry></collision>
-      <visual name="body"><pose>0 0 0.01 0 0 0</pose><geometry><box><size>0.24 0.2 0.07</size></box></geometry><material><ambient>0.45 0.47 0.50 1</ambient><diffuse>0.45 0.47 0.50 1</diffuse></material></visual>
-      <collision name="nose_front_c"><pose>0.14 0 0.005 0 0 0</pose><geometry><box><size>0.04 0.14 0.06</size></box></geometry></collision>
-      <visual name="nose_front"><pose>0.14 0 0.005 0 0 0</pose><geometry><box><size>0.04 0.14 0.06</size></box></geometry><material><ambient>0.45 0.47 0.50 1</ambient><diffuse>0.45 0.47 0.50 1</diffuse></material></visual>
-      <collision name="nose_rear_c"><pose>-0.14 0 0.005 0 0 0</pose><geometry><box><size>0.04 0.14 0.06</size></box></geometry></collision>
-      <visual name="nose_rear"><pose>-0.14 0 0.005 0 0 0</pose><geometry><box><size>0.04 0.14 0.06</size></box></geometry><material><ambient>0.45 0.47 0.50 1</ambient><diffuse>0.45 0.47 0.50 1</diffuse></material></visual>
-      <visual name="under_plate"><pose>0 0 -0.03 0 0 0</pose><geometry><box><size>0.27 0.19 0.008</size></box></geometry><material><ambient>0.85 0.40 0.10 1</ambient><diffuse>0.85 0.40 0.10 1</diffuse></material></visual>
-      <visual name="top_plate"><pose>0 0 0.050 0 0 0</pose><geometry><box><size>0.22 0.18 0.01</size></box></geometry><material><ambient>0.93 0.93 0.95 1</ambient><diffuse>0.93 0.93 0.95 1</diffuse></material></visual>
-      <visual name="arm_post"><pose>-0.04 0 0.145 0 0 0</pose><geometry><box><size>0.02 0.02 0.18</size></box></geometry><material><ambient>0.45 0.47 0.50 1</ambient><diffuse>0.45 0.47 0.50 1</diffuse></material></visual>
-      <visual name="arm_beam"><pose>0.02 0 0.235 0 0 0</pose><geometry><box><size>0.12 0.02 0.02</size></box></geometry><material><ambient>0.45 0.47 0.50 1</ambient><diffuse>0.45 0.47 0.50 1</diffuse></material></visual>
-      <visual name="power_bank"><pose>-0.04 -0.05 0.065 0 0 0</pose><geometry><box><size>0.1 0.06 0.02</size></box></geometry><material><ambient>0.08 0.08 0.08 1</ambient><diffuse>0.08 0.08 0.08 1</diffuse></material></visual>
-      <visual name="pi_board"><pose>0 0.104 0.01 0 0 0</pose><geometry><box><size>0.085 0.004 0.056</size></box></geometry><material><ambient>0.10 0.55 0.20 1</ambient><diffuse>0.10 0.55 0.20 1</diffuse></material></visual>
-      <visual name="pi_usb"><pose>0.01 0.104 0.044 0 0 0</pose><geometry><box><size>0.04 0.004 0.012</size></box></geometry><material><ambient>0.55 0.55 0.58 1</ambient><diffuse>0.55 0.55 0.58 1</diffuse></material></visual>
-    </link>
+  <!-- 4 wheels: joint axis is the wheel's own z (after the -90 deg roll), i.e. base_link +y -->
+  <link name="wheel_fl">
+    <inertial><mass value="0.25"/><inertia ixx="0.000283" iyy="0.000283" izz="0.000528" ixy="0" ixz="0" iyz="0"/></inertial>
+    <visual name="tyre"><geometry><cylinder radius="0.065" length="0.03"/></geometry><material name="black"/></visual>
+    <visual name="hub"><geometry><cylinder radius="0.035" length="0.034"/></geometry><material name="silver"/></visual>
+    <collision name="c"><geometry><cylinder radius="0.065" length="0.03"/></geometry></collision>
+  </link>
+  <joint name="wheel_fl_joint" type="continuous">
+    <parent link="base_link"/><child link="wheel_fl"/>
+    <origin xyz="0.1 0.13 0" rpy="-1.5708 0 0"/>
+    <axis xyz="0 0 1"/>
+  </joint>
+  <gazebo reference="wheel_fl"><mu1>1.0</mu1><mu2>1.0</mu2></gazebo>
+  <link name="wheel_fr">
+    <inertial><mass value="0.25"/><inertia ixx="0.000283" iyy="0.000283" izz="0.000528" ixy="0" ixz="0" iyz="0"/></inertial>
+    <visual name="tyre"><geometry><cylinder radius="0.065" length="0.03"/></geometry><material name="black"/></visual>
+    <visual name="hub"><geometry><cylinder radius="0.035" length="0.034"/></geometry><material name="silver"/></visual>
+    <collision name="c"><geometry><cylinder radius="0.065" length="0.03"/></geometry></collision>
+  </link>
+  <joint name="wheel_fr_joint" type="continuous">
+    <parent link="base_link"/><child link="wheel_fr"/>
+    <origin xyz="0.1 -0.13 0" rpy="-1.5708 0 0"/>
+    <axis xyz="0 0 1"/>
+  </joint>
+  <gazebo reference="wheel_fr"><mu1>1.0</mu1><mu2>1.0</mu2></gazebo>
+  <link name="wheel_rl">
+    <inertial><mass value="0.25"/><inertia ixx="0.000283" iyy="0.000283" izz="0.000528" ixy="0" ixz="0" iyz="0"/></inertial>
+    <visual name="tyre"><geometry><cylinder radius="0.065" length="0.03"/></geometry><material name="black"/></visual>
+    <visual name="hub"><geometry><cylinder radius="0.035" length="0.034"/></geometry><material name="silver"/></visual>
+    <collision name="c"><geometry><cylinder radius="0.065" length="0.03"/></geometry></collision>
+  </link>
+  <joint name="wheel_rl_joint" type="continuous">
+    <parent link="base_link"/><child link="wheel_rl"/>
+    <origin xyz="-0.1 0.13 0" rpy="-1.5708 0 0"/>
+    <axis xyz="0 0 1"/>
+  </joint>
+  <gazebo reference="wheel_rl"><mu1>1.0</mu1><mu2>1.0</mu2></gazebo>
+  <link name="wheel_rr">
+    <inertial><mass value="0.25"/><inertia ixx="0.000283" iyy="0.000283" izz="0.000528" ixy="0" ixz="0" iyz="0"/></inertial>
+    <visual name="tyre"><geometry><cylinder radius="0.065" length="0.03"/></geometry><material name="black"/></visual>
+    <visual name="hub"><geometry><cylinder radius="0.035" length="0.034"/></geometry><material name="silver"/></visual>
+    <collision name="c"><geometry><cylinder radius="0.065" length="0.03"/></geometry></collision>
+  </link>
+  <joint name="wheel_rr_joint" type="continuous">
+    <parent link="base_link"/><child link="wheel_rr"/>
+    <origin xyz="-0.1 -0.13 0" rpy="-1.5708 0 0"/>
+    <axis xyz="0 0 1"/>
+  </joint>
+  <gazebo reference="wheel_rr"><mu1>1.0</mu1><mu2>1.0</mu2></gazebo>
 
-    <!-- 4 wheels -->
-    <link name="wheel_fl">
-      <pose relative_to="base_link">0.1 0.13 0 -1.5708 0 0</pose>
-      <inertial><mass>0.25</mass>
-        <inertia><ixx>0.000283</ixx><iyy>0.000283</iyy><izz>0.000528</izz></inertia></inertial>
-      <collision name="c"><geometry><cylinder><radius>0.065</radius><length>0.03</length></cylinder></geometry>
-        <surface><friction><ode><mu>1.0</mu><mu2>1.0</mu2></ode></friction></surface></collision>
-      <visual name="tyre"><pose>0 0 0 0 0 0</pose><geometry><cylinder><radius>0.065</radius><length>0.03</length></cylinder></geometry><material><ambient>0.08 0.08 0.08 1</ambient><diffuse>0.08 0.08 0.08 1</diffuse></material></visual>
-      <visual name="hub"><pose>0 0 0 0 0 0</pose><geometry><cylinder><radius>0.035</radius><length>0.034</length></cylinder></geometry><material><ambient>0.55 0.55 0.58 1</ambient><diffuse>0.55 0.55 0.58 1</diffuse></material></visual>
-    </link>
-    <joint name="wheel_fl_joint" type="revolute">
-      <parent>base_link</parent><child>wheel_fl</child>
-      <axis><xyz>0 0 1</xyz><limit><lower>-1e16</lower><upper>1e16</upper></limit></axis>
-    </joint>
-    <link name="wheel_fr">
-      <pose relative_to="base_link">0.1 -0.13 0 -1.5708 0 0</pose>
-      <inertial><mass>0.25</mass>
-        <inertia><ixx>0.000283</ixx><iyy>0.000283</iyy><izz>0.000528</izz></inertia></inertial>
-      <collision name="c"><geometry><cylinder><radius>0.065</radius><length>0.03</length></cylinder></geometry>
-        <surface><friction><ode><mu>1.0</mu><mu2>1.0</mu2></ode></friction></surface></collision>
-      <visual name="tyre"><pose>0 0 0 0 0 0</pose><geometry><cylinder><radius>0.065</radius><length>0.03</length></cylinder></geometry><material><ambient>0.08 0.08 0.08 1</ambient><diffuse>0.08 0.08 0.08 1</diffuse></material></visual>
-      <visual name="hub"><pose>0 0 0 0 0 0</pose><geometry><cylinder><radius>0.035</radius><length>0.034</length></cylinder></geometry><material><ambient>0.55 0.55 0.58 1</ambient><diffuse>0.55 0.55 0.58 1</diffuse></material></visual>
-    </link>
-    <joint name="wheel_fr_joint" type="revolute">
-      <parent>base_link</parent><child>wheel_fr</child>
-      <axis><xyz>0 0 1</xyz><limit><lower>-1e16</lower><upper>1e16</upper></limit></axis>
-    </joint>
-    <link name="wheel_rl">
-      <pose relative_to="base_link">-0.1 0.13 0 -1.5708 0 0</pose>
-      <inertial><mass>0.25</mass>
-        <inertia><ixx>0.000283</ixx><iyy>0.000283</iyy><izz>0.000528</izz></inertia></inertial>
-      <collision name="c"><geometry><cylinder><radius>0.065</radius><length>0.03</length></cylinder></geometry>
-        <surface><friction><ode><mu>1.0</mu><mu2>1.0</mu2></ode></friction></surface></collision>
-      <visual name="tyre"><pose>0 0 0 0 0 0</pose><geometry><cylinder><radius>0.065</radius><length>0.03</length></cylinder></geometry><material><ambient>0.08 0.08 0.08 1</ambient><diffuse>0.08 0.08 0.08 1</diffuse></material></visual>
-      <visual name="hub"><pose>0 0 0 0 0 0</pose><geometry><cylinder><radius>0.035</radius><length>0.034</length></cylinder></geometry><material><ambient>0.55 0.55 0.58 1</ambient><diffuse>0.55 0.55 0.58 1</diffuse></material></visual>
-    </link>
-    <joint name="wheel_rl_joint" type="revolute">
-      <parent>base_link</parent><child>wheel_rl</child>
-      <axis><xyz>0 0 1</xyz><limit><lower>-1e16</lower><upper>1e16</upper></limit></axis>
-    </joint>
-    <link name="wheel_rr">
-      <pose relative_to="base_link">-0.1 -0.13 0 -1.5708 0 0</pose>
-      <inertial><mass>0.25</mass>
-        <inertia><ixx>0.000283</ixx><iyy>0.000283</iyy><izz>0.000528</izz></inertia></inertial>
-      <collision name="c"><geometry><cylinder><radius>0.065</radius><length>0.03</length></cylinder></geometry>
-        <surface><friction><ode><mu>1.0</mu><mu2>1.0</mu2></ode></friction></surface></collision>
-      <visual name="tyre"><pose>0 0 0 0 0 0</pose><geometry><cylinder><radius>0.065</radius><length>0.03</length></cylinder></geometry><material><ambient>0.08 0.08 0.08 1</ambient><diffuse>0.08 0.08 0.08 1</diffuse></material></visual>
-      <visual name="hub"><pose>0 0 0 0 0 0</pose><geometry><cylinder><radius>0.035</radius><length>0.034</length></cylinder></geometry><material><ambient>0.55 0.55 0.58 1</ambient><diffuse>0.55 0.55 0.58 1</diffuse></material></visual>
-    </link>
-    <joint name="wheel_rr_joint" type="revolute">
-      <parent>base_link</parent><child>wheel_rr</child>
-      <axis><xyz>0 0 1</xyz><limit><lower>-1e16</lower><upper>1e16</upper></limit></axis>
-    </joint>
+  <!-- LiDAR: front of the white top plate -->
+  <link name="lidar_link">
+    <inertial><mass value="0.1"/><inertia ixx="0.0001" iyy="0.0001" izz="0.0001" ixy="0" ixz="0" iyz="0"/></inertial>
+    <visual name="lidar_body"><geometry><cylinder radius="0.035" length="0.04"/></geometry><material name="red"/></visual>
+  </link>
+  <joint name="lidar_joint" type="fixed"><parent link="base_link"/><child link="lidar_link"/><origin xyz="0.08 0 0.075" rpy="0 0 0"/></joint>
 
-    <!-- Skid-steer: both wheels per side share one command -->
+  <!-- Camera: end of the arm, looking forward -->
+  <link name="camera_link">
+    <inertial><mass value="0.05"/><inertia ixx="0.00002" iyy="0.00002" izz="0.00002" ixy="0" ixz="0" iyz="0"/></inertial>
+    <visual name="camera_body"><geometry><box size="0.03 0.05 0.03"/></geometry><material name="black"/></visual>
+  </link>
+  <joint name="camera_joint" type="fixed"><parent link="base_link"/><child link="camera_link"/><origin xyz="0.09 0 0.215" rpy="0 0 0"/></joint>
+
+  <!-- Gazebo-only parts: sensors and the skid-steer drive (ROS tools ignore these) -->
+  <!-- keep lidar_link and camera_link as real links (Gazebo merges fixed joints by default) -->
+  <gazebo reference="lidar_joint"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
+  <gazebo reference="camera_joint"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
+
+  <gazebo reference="lidar_link">
+    <sensor name="lidar" type="gpu_lidar">
+      <topic>scan</topic>
+      <update_rate>10</update_rate>
+      <always_on>true</always_on>
+      <gz_frame_id>lidar_link</gz_frame_id>
+      <lidar>
+        <scan><horizontal><samples>360</samples><min_angle>-3.14159</min_angle><max_angle>3.14159</max_angle></horizontal></scan>
+        <range><min>0.12</min><max>10.0</max></range>
+      </lidar>
+    </sensor>
+  </gazebo>
+  <gazebo reference="camera_link">
+    <sensor name="camera" type="camera">
+      <topic>camera/image_raw</topic>
+      <update_rate>15</update_rate>
+      <always_on>true</always_on>
+      <gz_frame_id>camera_link</gz_frame_id>
+      <camera>
+        <horizontal_fov>1.047</horizontal_fov>
+        <image><width>640</width><height>480</height><format>R8G8B8</format></image>
+        <clip><near>0.05</near><far>20</far></clip>
+      </camera>
+    </sensor>
+  </gazebo>
+  <gazebo>
+    <plugin filename="gz-sim-joint-state-publisher-system" name="gz::sim::systems::JointStatePublisher">
+      <topic>joint_states</topic>
+    </plugin>
+  </gazebo>
+  <gazebo>
     <plugin filename="gz-sim-diff-drive-system" name="gz::sim::systems::DiffDrive">
       <left_joint>wheel_fl_joint</left_joint>
       <left_joint>wheel_rl_joint</left_joint>
@@ -363,59 +444,23 @@ Gazebo needs this file to find the model.
       <frame_id>odom</frame_id>
       <child_frame_id>base_link</child_frame_id>
     </plugin>
-
-    <!-- LiDAR: front of the white top plate -->
-    <link name="lidar_link">
-      <pose relative_to="base_link">0.08 0 0.075 0 0 0</pose>
-      <inertial><mass>0.1</mass>
-        <inertia><ixx>0.0001</ixx><iyy>0.0001</iyy><izz>0.0001</izz></inertia></inertial>
-      <visual name="lidar_body"><pose>0 0 0 0 0 0</pose><geometry><cylinder><radius>0.035</radius><length>0.04</length></cylinder></geometry><material><ambient>0.9 0.2 0.2 1</ambient><diffuse>0.9 0.2 0.2 1</diffuse></material></visual>
-      <sensor name="lidar" type="gpu_lidar">
-        <topic>scan</topic>
-        <update_rate>10</update_rate>
-        <always_on>true</always_on>
-        <gz_frame_id>lidar_link</gz_frame_id>
-        <lidar>
-          <scan><horizontal><samples>360</samples><min_angle>-3.14159</min_angle><max_angle>3.14159</max_angle></horizontal></scan>
-          <range><min>0.12</min><max>10.0</max></range>
-        </lidar>
-      </sensor>
-    </link>
-    <joint name="lidar_joint" type="fixed"><parent>base_link</parent><child>lidar_link</child></joint>
-
-    <!-- Camera: end of the arm, looking forward -->
-    <link name="camera_link">
-      <pose relative_to="base_link">0.09 0 0.215 0 0 0</pose>
-      <inertial><mass>0.05</mass>
-        <inertia><ixx>0.00002</ixx><iyy>0.00002</iyy><izz>0.00002</izz></inertia></inertial>
-      <visual name="camera_body"><pose>0 0 0 0 0 0</pose><geometry><box><size>0.03 0.05 0.03</size></box></geometry><material><ambient>0.08 0.08 0.08 1</ambient><diffuse>0.08 0.08 0.08 1</diffuse></material></visual>
-      <sensor name="camera" type="camera">
-        <topic>camera/image_raw</topic>
-        <update_rate>15</update_rate>
-        <always_on>true</always_on>
-        <gz_frame_id>camera_link</gz_frame_id>
-        <camera>
-          <horizontal_fov>1.047</horizontal_fov>
-          <image><width>640</width><height>480</height><format>R8G8B8</format></image>
-          <clip><near>0.05</near><far>20</far></clip>
-        </camera>
-      </sensor>
-    </link>
-    <joint name="camera_joint" type="fixed"><parent>base_link</parent><child>camera_link</child></joint>
-  </model>
-</sdf>
+  </gazebo>
+</robot>
 ```
 
 ### What each part does
 | Part | Purpose |
 |---|---|
 | `base_link` | The body: grey box, front and rear noses, orange under plate, white top plate, arm post and beam, power bank, Raspberry Pi. Only the body and noses have a `collision`; the rest is just for looks. |
-| `wheel_*` links | 4 black cylinders with a grey hub. The pose `-1.5708 0 0` rotates each cylinder to lie on its side. |
-| `wheel_*_joint` | Lets each wheel spin around its axis (`revolute`, no limits). |
-| `DiffDrive` plugin | Turns `/cmd_vel` into wheel speeds and publishes odometry. Two joints per side makes it a skid-steer drive. Its `wheel_radius` (0.0575) and `wheel_separation` (0.313) are **calibrated values**, see the note below. |
+| `wheel_*` links | 4 black cylinders with a grey hub. The joint pose `-1.5708 0 0` rotates each cylinder to lie on its side. |
+| `wheel_*_joint` | Lets each wheel spin around its axis (`continuous` = a joint with no limits). |
+| `<gazebo reference="wheel_*">` | Wheel friction (`mu1`, `mu2`), so the wheels grip the floor. |
 | `lidar_link` + `gpu_lidar` sensor | On the front of the top plate. 360 points, 10 Hz, range 0.12 to 10 m, published on `/scan`. |
 | `camera_link` + `camera` sensor | At the end of the arm, looks forward. 640 × 480, 15 Hz, published on `/camera/image_raw`. |
 | `lidar_joint`, `camera_joint` (fixed) | Glue the lidar and the camera to the body. |
+| `preserveFixedJoint` | Gazebo normally **merges** links held by a fixed joint into one. This tag keeps `lidar_link` and `camera_link` as real links, so the frames (and the sensor frame names) exist. |
+| `JointStatePublisher` plugin | Publishes the wheel angles on `/joint_states`, so ROS can draw the spinning wheels and the `wheel_*` frames. |
+| `DiffDrive` plugin | Turns `/cmd_vel` into wheel speeds and publishes odometry. Two joints per side makes it a skid-steer drive. Its `wheel_radius` (0.0575) and `wheel_separation` (0.313) are **calibrated values**, see the note below. |
 
 > **Why are the `DiffDrive` numbers different from the real wheels (0.065 and 0.26)?**
 > A skid-steer robot drags its wheels sideways when it turns, so it turns much less than a
@@ -426,25 +471,29 @@ Gazebo needs this file to find the model.
 > On the real robot you would calibrate the same way.
 
 ### What the finished robot looks like
-This is the model from Step 2 inside Gazebo (front-right view, then the left side where the Raspberry Pi board sits):
+This is the robot from Step 1 inside Gazebo (front-right view, then the left side where the Raspberry Pi board sits):
 
 ![Robot, front-right view, labelled](media/p2_robot_front.png)
 
 ![Robot, left side, labelled](media/p2_robot_left.png)
 *Grey body with a white top plate, 4 black wheels, bent arm with the camera, red LiDAR, power bank and Raspberry Pi board. Sizes are estimates.*
 
-### Step 3 — Validate the file
+### Step 2 — Validate the file
 ```bash
 source /opt/ros/jazzy/setup.bash
-cd ~/ros2_ws/src/my_robot/models/my_robot
-gz sdf --check model.sdf
+cd ~/ros2_ws/src/my_robot/urdf
+check_urdf my_robot.urdf
+gz sdf --check my_robot.urdf
 ```
-It must print `Valid.`
+`check_urdf` must print `Successfully Parsed XML` and a tree with `base_link` as root and 6
+children. `gz sdf --check` must end with `Valid.`
 
-> A warning about `gz_frame_id ... not defined in SDF` is harmless. Gazebo still uses it.
+> `gz sdf --check` prints four warnings about `gz_frame_id ... not defined in SDF` above
+> `Valid.` They are harmless, Gazebo still uses the setting. The screenshot below cuts
+> them off with `| tail -1`.
 
-![Terminal: gz sdf --check prints Valid](media/p2_check.png)
-*The last line says Valid. The gz_frame_id warnings above it are harmless.*
+![Terminal: check_urdf and gz sdf --check](media/p2_check.png)
+*`check_urdf` lists the root `base_link` and its 6 children. `gz sdf --check` ends with Valid.*
 
 ---
 
@@ -492,7 +541,7 @@ Then put this code in it:
       <visual name="v"><geometry><box><size>0.5 0.5 1</size></box></geometry>
         <material><ambient>0.9 0.4 0.1 1</ambient><diffuse>0.9 0.4 0.1 1</diffuse></material></visual>
     </link></model>
-    <include><uri>file:///home/YOUR_USER/ros2_ws/src/my_robot/models/my_robot</uri><pose>0 0 0.1 0 0 0</pose></include>
+    <include><uri>file:///home/YOUR_USER/ros2_ws/src/my_robot/urdf/my_robot.urdf</uri><pose>0 0 0.1 0 0 0</pose></include>
   </world>
 </sdf>
 ```
@@ -552,7 +601,7 @@ The robot drives forward and stops (Terminal 2 sends the three commands; the win
 ### Common problems
 | Problem | Likely cause |
 |---|---|
-| Error `Unable to resolve uri[...]` | Wrong path in `<include>`, or `model.config` missing or misnamed |
+| Error `Unable to resolve uri[...]` | Wrong path in `<include>` (it must end in `urdf/my_robot.urdf`), or the file is missing |
 | Robot falls through the ground | Missing `collision` on the ground or wheels |
 | Robot does not move | `<topic>` mismatch (`cmd_vel`), or the sim is paused |
 | Wheels spin but robot barely moves | Friction too low (`mu`), or wheel pose wrong |
@@ -577,6 +626,8 @@ The robot drives forward and stops (Terminal 2 sends the three commands; the win
 │                              /scan                          │
 │   gz.msgs.Clock      ─ [ ──→    rosgraph_msgs/Clock         │
 │                              /clock                         │
+│   gz.msgs.Model      ─ [ ──→    sensor_msgs/JointState      │
+│                              /joint_states                  │
 │                                                             │
 │   Arrow:  [  Gazebo → ROS     ]  ROS → Gazebo     @  both   │
 └─────────────────────────────────────────────────────────────┘
@@ -599,27 +650,28 @@ ros2 run ros_gz_bridge parameter_bridge \
   /tf@tf2_msgs/msg/TFMessage[gz.msgs.Pose_V \
   /scan@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan \
   /clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock \
-  /camera/image_raw@sensor_msgs/msg/Image[gz.msgs.Image
+  /camera/image_raw@sensor_msgs/msg/Image[gz.msgs.Image \
+  /joint_states@sensor_msgs/msg/JointState[gz.msgs.Model
 ```
 
-You should see six lines like:
+You should see seven lines like:
 ```
 [INFO] [ros_gz_bridge]: Creating GZ->ROS Bridge: [/scan (gz.msgs.LaserScan) -> /scan (sensor_msgs/msg/LaserScan)]
 ```
 
 > **Keep this terminal running.** If you press Ctrl+C the bridge stops and the ROS topics disappear.
 
-What the bridge terminal prints (one `Creating ... Bridge` line per topic, six in total):
+What the bridge terminal prints (one `Creating ... Bridge` line per topic, seven in total):
 
 ![Terminal 2: the ros_gz_bridge output](media/p4_bridge.png)
-*`ROS->GZ` means ROS sends it to Gazebo (cmd_vel). `GZ->ROS` means Gazebo sends it to ROS (the other five).*
+*`ROS->GZ` means ROS sends it to Gazebo (cmd_vel). `GZ->ROS` means Gazebo sends it to ROS (the other six).*
 
 ### Step 3 — Check that the topics exist (Terminal 3)
 ```bash
 source /opt/ros/jazzy/setup.bash
 ros2 topic list
 ```
-You should see `/cmd_vel`, `/odom`, `/tf`, `/scan`, `/clock` and `/camera/image_raw`.
+You should see `/cmd_vel`, `/odom`, `/tf`, `/scan`, `/clock`, `/camera/image_raw` and `/joint_states`.
 
 The topic list, then the LiDAR rate (about 10 Hz):
 
@@ -767,9 +819,9 @@ What it looks like (Gazebo on top, the keyboard node in Terminal 4 below):
 ┌─────────────────────────────────────────────────────┐
 │  [ ] gz sim shows robot + box                       │
 │  [ ] gz topic command moves the robot               │
-│  [ ] bridge prints 6 "Creating ... Bridge" lines    │
+│  [ ] bridge prints 7 "Creating ... Bridge" lines    │
 │  [ ] ros2 topic list shows /cmd_vel /odom /tf       │
-│      /scan /clock /camera/image_raw                 │
+│      /scan /clock /camera/image_raw /joint_states   │
 │  [ ] W A S D moves the robot in Gazebo              │
 └─────────────────────────────────────────────────────┘
 ```
@@ -791,28 +843,56 @@ What it looks like (Gazebo on top, the keyboard node in Terminal 4 below):
 ```
 ┌─────────────────────────────────────────────────────────────┐
 │                                                             │
-│   RViz shows 3 things from the robot:                       │
+│   RViz shows 4 things from the robot:                       │
 │                                                             │
 │   /scan                ──→  red points  (LiDAR view)        │
 │   /camera/image_raw    ──→  camera picture                  │
+│   /robot_description   ──→  the 3D robot (RobotModel)       │
 │   TF frames            ──→  coloured axes (where parts are) │
 │                                                             │
 │   Frame chain RViz needs:                                   │
 │                                                             │
-│       odom ──────→ base_link ──────→ lidar_link             │
-│            Gazebo /tf          static transform             │
-│            (bridge)            (we publish it)              │
+│       odom ──────→ base_link ──────→ lidar_link, wheels     │
+│            Gazebo /tf          robot_state_publisher        │
+│            (bridge)            (reads the URDF)             │
 └─────────────────────────────────────────────────────────────┘
 ```
 
-> **Why a static transform?** The scan says it was measured in the frame `lidar_link`, but
-> Gazebo's `/tf` only has `odom → base_link`. Without the missing link RViz shows
-> `Frame [lidar_link] does not exist`. The lidar sits 0.08 m in front of and
-> 0.075 m above `base_link` in `model.sdf`, so that is the transform we publish.
+> **Why `robot_state_publisher`?** The scan says it was measured in the frame `lidar_link`,
+> but Gazebo's `/tf` only has `odom → base_link`. Without the rest, RViz shows
+> `Frame [lidar_link] does not exist`. `robot_state_publisher` reads the URDF and publishes
+> every fixed link (`lidar_link`, `camera_link`) and, from `/joint_states`, the 4 wheels. It
+> also publishes `/robot_description`, which RViz's **RobotModel** display draws as the 3D robot.
 
-### Step 1 — Save the RViz setup file
+### Step 1 — The robot frames (launch file)
+```bash
+touch ~/ros2_ws/src/my_robot/launch/rsp.launch.py
+```
+
+Put this in `launch/rsp.launch.py`:
+```python
+import os
+
+from launch import LaunchDescription
+from launch_ros.actions import Node
+
+
+def generate_launch_description():
+    # urdf/ sits next to launch/ (in the source folder and in the installed share folder)
+    urdf = os.path.join(os.path.dirname(os.path.realpath(__file__)), '..', 'urdf', 'my_robot.urdf')
+    with open(urdf) as f:
+        robot_description = f.read()
+
+    # Publishes the robot's frames (base_link -> lidar_link, camera_link, wheels) and /robot_description
+    return LaunchDescription([
+        Node(package='robot_state_publisher', executable='robot_state_publisher',
+             parameters=[{'robot_description': robot_description, 'use_sim_time': True}]),
+    ])
+```
+
+### Step 2 — Save the RViz setup file
 Instead of clicking through RViz menus, we load a ready-made setup. It has a Grid, TF,
-LaserScan (`/scan`) and Camera (`/camera/image_raw`) display, with Fixed Frame `odom`.
+LaserScan (`/scan`), Camera (`/camera/image_raw`) and RobotModel (the 3D robot) display, with Fixed Frame `odom`.
 
 ```bash
 touch ~/ros2_ws/src/my_robot/config/gazebo.rviz
@@ -833,6 +913,20 @@ Visualization Manager:
       Name: Grid
       Plane Cell Count: 20
       Cell Size: 1
+    - Alpha: 1
+      Class: rviz_default_plugins/RobotModel
+      Collision Enabled: false
+      Description File: ""
+      Description Source: Topic
+      Description Topic:
+        Depth: 5
+        Durability Policy: Transient Local
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /robot_description
+      Enabled: true
+      Name: RobotModel
+      Visual Enabled: true
     - Class: rviz_default_plugins/TF
       Enabled: true
       Name: TF
@@ -884,7 +978,7 @@ Window Geometry:
   Width: 1300
 ```
 
-### Step 2 — Start everything (one terminal each)
+### Step 3 — Start everything (one terminal each)
 
 **Terminal 1 — Gazebo**
 ```bash
@@ -901,14 +995,14 @@ ros2 run ros_gz_bridge parameter_bridge \
   /tf@tf2_msgs/msg/TFMessage[gz.msgs.Pose_V \
   /scan@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan \
   /clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock \
-  /camera/image_raw@sensor_msgs/msg/Image[gz.msgs.Image
+  /camera/image_raw@sensor_msgs/msg/Image[gz.msgs.Image \
+  /joint_states@sensor_msgs/msg/JointState[gz.msgs.Model
 ```
 
-**Terminal 3 — Static transform `base_link → lidar_link`**
+**Terminal 3 — Robot frames (`robot_state_publisher`)**
 ```bash
 source /opt/ros/jazzy/setup.bash
-ros2 run tf2_ros static_transform_publisher \
-  --x 0.08 --y 0 --z 0.075 --frame-id base_link --child-frame-id lidar_link
+ros2 launch ~/ros2_ws/src/my_robot/launch/rsp.launch.py
 ```
 
 **Terminal 4 — RViz2 with the saved setup**
@@ -922,12 +1016,12 @@ rviz2 -d ~/ros2_ws/src/my_robot/config/gazebo.rviz --ros-args -p use_sim_time:=t
 
 The two new terminals:
 
-![Terminal 3: static_transform_publisher](media/p5_static_tf.png)
+![Terminal 3: robot_state_publisher](media/p5_rsp.png)
 
 ![Terminal 4: rviz2 start-up output](media/p5_rviz_term.png)
-*The static transform prints one line and then keeps running. RViz prints its start-up lines and opens a window.*
+*`robot_state_publisher` prints a few start-up lines (the `inertia` warning about `base_link` is harmless) and keeps running. RViz prints its start-up lines and opens a window.*
 
-### Step 3 — What you see
+### Step 4 — What you see
 ```
 ┌──────────────┬──────────────────────────────────────┐
 │ Camera       │                                      │
@@ -944,7 +1038,8 @@ The two new terminals:
 | Orange-brown block in the **Camera** panel | The box obstacle, as the robot's camera sees it |
 | A short **red line** about 1.7 m ahead in the 3D view | The LiDAR hitting the box's front face |
 | A small **red patch** right next to the robot | The LiDAR hitting the camera-arm post behind it |
-| Coloured axes at the robot | TF frames: `odom`, `base_link`, `lidar_link` |
+| The 3D robot (grey body, white plate, 4 black wheels, camera arm) | The **RobotModel** display, drawn from `/robot_description` |
+| Coloured axes at the robot | TF frames: `odom`, `base_link`, `lidar_link`, `camera_link`, `wheel_*` |
 | `Global Status: Ok` in the Displays list | Everything is connected |
 
 The RViz window with labels:
@@ -952,7 +1047,7 @@ The RViz window with labels:
 ![RViz2 with labels: camera panel, displays, red LiDAR line, TF axes](media/p5_rviz.png)
 *The yellow line is the TF link from the `odom` frame to the robot. It gets longer when the robot drives away from where it started.*
 
-### Step 4 — Drive and watch (Terminal 5)
+### Step 5 — Drive and watch (Terminal 5)
 ```bash
 source ~/ros2_ws/install/setup.bash
 ros2 run my_robot sim_keyboard
@@ -995,7 +1090,9 @@ Driving with the keyboard while watching RViz (the red line and the camera pictu
 ### Common problems
 | Problem | Likely cause |
 |---|---|
-| `Frame [lidar_link] does not exist` | The static transform (Terminal 3) is not running |
+| `Frame [lidar_link] does not exist` | `robot_state_publisher` (Terminal 3) is not running |
+| Only axes, no 3D robot | RobotModel: Description Topic must be `/robot_description` with Durability **Transient Local**; or Terminal 3 is not running |
+| Wheels do not turn in RViz | The bridge is missing `/joint_states` |
 | Fixed Frame `odom` is red | Bridge not running (no `/tf`), or Gazebo is paused |
 | No red points / no camera picture | Reliability is not **Best Effort**, or the bridge is missing that topic |
 | Everything frozen after restarting Gazebo | Restart the bridge and RViz too |
@@ -1091,7 +1188,7 @@ Put this in `worlds/room_world.sdf` (replace `YOUR_USER` as before):
     </link></model>
 
     <!-- Robot starts in the bottom-left corner, facing +x -->
-    <include><uri>file:///home/YOUR_USER/ros2_ws/src/my_robot/models/my_robot</uri><pose>-3 -2 0.1 0 0 0</pose></include>
+    <include><uri>file:///home/YOUR_USER/ros2_ws/src/my_robot/urdf/my_robot.urdf</uri><pose>-3 -2 0.1 0 0 0</pose></include>
   </world>
 </sdf>
 ```
@@ -1161,6 +1258,20 @@ Visualization Manager:
         Durability Policy: Volatile
         History Policy: Keep Last
         Reliability Policy: Best Effort
+    - Alpha: 1
+      Class: rviz_default_plugins/RobotModel
+      Collision Enabled: false
+      Description File: ""
+      Description Source: Topic
+      Description Topic:
+        Depth: 5
+        Durability Policy: Transient Local
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /robot_description
+      Enabled: true
+      Name: RobotModel
+      Visual Enabled: true
     - Class: rviz_default_plugins/TF
       Enabled: true
       Name: TF
@@ -1204,14 +1315,14 @@ ros2 run ros_gz_bridge parameter_bridge \
   /tf@tf2_msgs/msg/TFMessage[gz.msgs.Pose_V \
   /scan@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan \
   /clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock \
-  /camera/image_raw@sensor_msgs/msg/Image[gz.msgs.Image
+  /camera/image_raw@sensor_msgs/msg/Image[gz.msgs.Image \
+  /joint_states@sensor_msgs/msg/JointState[gz.msgs.Model
 ```
 
-**Terminal 3 — Static transform** (same as Phase 5)
+**Terminal 3 — Robot frames** (same as Phase 5)
 ```bash
 source /opt/ros/jazzy/setup.bash
-ros2 run tf2_ros static_transform_publisher \
-  --x 0.08 --y 0 --z 0.075 --frame-id base_link --child-frame-id lidar_link
+ros2 launch ~/ros2_ws/src/my_robot/launch/rsp.launch.py
 ```
 
 **Terminal 4 — SLAM**
@@ -1341,7 +1452,7 @@ for i,(gx,gy) in enumerate(WP):
     while time.time()<e: pub.publish(Twist()); spin(0.1)
 print("route finished",flush=True)
 ```
-Run it (with Gazebo, both bridges, the static transform, SLAM and RViz already running). It prints one line per waypoint and about 160 s later `route finished`:
+Run it (with Gazebo, both bridges, `robot_state_publisher`, SLAM and RViz already running). It prints one line per waypoint and about 160 s later `route finished`:
 ```bash
 source /opt/ros/jazzy/setup.bash
 python3 ~/ros2_ws/src/my_robot/config/auto_drive.py
@@ -1413,7 +1524,7 @@ This creates `room_map_clean.pgm` and `room_map_clean.yaml`. Use `room_map_clean
 | Problem | Likely cause |
 |---|---|
 | RViz shows no map | SLAM (Terminal 4) not running, or the bridge has no `/scan`. Check `ros2 topic list`. |
-| `Message Filter dropping message: frame 'lidar_link'` in the SLAM terminal | The static transform (Terminal 3) is not running |
+| `Message Filter dropping message: frame 'lidar_link'` in the SLAM terminal | `robot_state_publisher` (Terminal 3) is not running |
 | Map is doubled or rotated | Turned too fast. Restart Terminal 4 and drive slower. |
 | Map looks empty | Fixed Frame is not `map`, or Map display Durability is not `Transient Local` |
 | Robot does not move | Same checks as Phase 4 (bridge, keyboard focus) |
@@ -1552,6 +1663,20 @@ Visualization Manager:
         Durability Policy: Volatile
         History Policy: Keep Last
         Reliability Policy: Best Effort
+    - Alpha: 1
+      Class: rviz_default_plugins/RobotModel
+      Collision Enabled: false
+      Description File: ""
+      Description Source: Topic
+      Description Topic:
+        Depth: 5
+        Durability Policy: Transient Local
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /robot_description
+      Enabled: true
+      Name: RobotModel
+      Visual Enabled: true
     - Class: rviz_default_plugins/TF
       Enabled: true
       Name: TF
@@ -1603,14 +1728,14 @@ ros2 run ros_gz_bridge parameter_bridge \
   /tf@tf2_msgs/msg/TFMessage[gz.msgs.Pose_V \
   /scan@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan \
   /clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock \
-  /camera/image_raw@sensor_msgs/msg/Image[gz.msgs.Image
+  /camera/image_raw@sensor_msgs/msg/Image[gz.msgs.Image \
+  /joint_states@sensor_msgs/msg/JointState[gz.msgs.Model
 ```
 
-**Terminal 3 — Static transform** (same as Phase 5)
+**Terminal 3 — Robot frames** (same as Phase 5)
 ```bash
 source /opt/ros/jazzy/setup.bash
-ros2 run tf2_ros static_transform_publisher \
-  --x 0.08 --y 0 --z 0.075 --frame-id base_link --child-frame-id lidar_link
+ros2 launch ~/ros2_ws/src/my_robot/launch/rsp.launch.py
 ```
 
 **Terminal 4 — Nav2**
@@ -1727,7 +1852,7 @@ The command and its answer (`data: true`), then the new path around the red bloc
 ### Common problems
 | Problem | Likely cause |
 |---|---|
-| Nav2 never becomes active | A frame is missing: check the bridge and the static transform are running |
+| Nav2 never becomes active | A frame is missing: check the bridge and `robot_state_publisher` are running |
 | `Invalid frame ID "odom"` forever | Bridge not running (no `/tf` from Gazebo) |
 | LiDAR points do not match the map | Wrong start pose: use **2D Pose Estimate**. Or you used a map whose origin is not the robot's start. |
 | 2D Goal Pose does nothing | Nav2 is not active yet, or the RViz Fixed Frame is not `map` |
@@ -1780,7 +1905,7 @@ The more the odometry drifts, the bigger this correction gets.
 > That is why you never run SLAM and AMCL at the same time: they would both publish `map → odom`.
 
 ### Check 1 — See SLAM correct the odometry
-Start everything as in Phase 6 (Gazebo, bridge, static transform, SLAM, RViz) and drive around. Then, in another terminal:
+Start everything as in Phase 6 (Gazebo, bridge, `robot_state_publisher`, SLAM, RViz) and drive around. Then, in another terminal:
 ```bash
 source /opt/ros/jazzy/setup.bash
 ros2 run tf2_ros tf2_echo map odom
@@ -1794,7 +1919,7 @@ What it prints (I took this one while Nav2's AMCL was running, after the robot h
 ![Terminal: tf2_echo map odom](media/p8_tf2_echo.png)
 
 ### Check 2 — Break the odometry on purpose
-In `models/my_robot/model.sdf`, in the `DiffDrive` plugin, set the **real** wheel values
+In `urdf/my_robot.urdf`, in the `DiffDrive` plugin, set the **real** wheel values
 instead of the calibrated ones:
 ```xml
 <wheel_separation>0.26</wheel_separation>
@@ -1828,7 +1953,7 @@ recognises it is back at the start.
 │   Before:  5 or 6 terminals, 5 or 6 long commands           │
 │   After:   1 command                                        │
 │                                                             │
-│   sim.launch.py      Gazebo + bridge + static tf (+ RViz)   │
+│   sim.launch.py      Gazebo + bridge + URDF tf  (+ RViz)    │
 │   mapping.launch.py  sim + SLAM + RViz (Phase 6)            │
 │   nav.launch.py      sim + Nav2 + RViz (Phase 7)            │
 │                                                             │
@@ -1858,7 +1983,7 @@ setup(
         ('share/' + package_name + '/launch', glob('launch/*.py')),
         ('share/' + package_name + '/worlds', glob('worlds/*.sdf')),
         ('share/' + package_name + '/config', glob('config/*')),
-        ('share/' + package_name + '/models/my_robot', glob('models/my_robot/*')),
+        ('share/' + package_name + '/urdf', glob('urdf/*.urdf')),
     ],
 ```
 (keep the rest of `setup.py` as it is, including your `entry_points`).
@@ -1866,18 +1991,22 @@ setup(
 ### Step 2 — Create the launch files
 ```bash
 touch ~/ros2_ws/src/my_robot/launch/sim.launch.py
+touch ~/ros2_ws/src/my_robot/launch/rsp.launch.py   # already made in Phase 5
 touch ~/ros2_ws/src/my_robot/launch/mapping.launch.py
 touch ~/ros2_ws/src/my_robot/launch/nav.launch.py
 ```
 
-**`launch/sim.launch.py`** starts Gazebo, the bridge, the static transform and RViz:
+`launch/rsp.launch.py` is the file from Phase 5 (robot frames). It stays as it is.
+
+**`launch/sim.launch.py`** starts Gazebo, the bridge, the robot frames (it includes `rsp.launch.py`) and RViz:
 ```python
 import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, ExecuteProcess
+from launch.actions import DeclareLaunchArgument, ExecuteProcess, IncludeLaunchDescription
 from launch.conditions import IfCondition, UnlessCondition
+from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
 
@@ -1904,12 +2033,11 @@ def generate_launch_description():
             '/scan@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan',
             '/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock',
             '/camera/image_raw@sensor_msgs/msg/Image[gz.msgs.Image',
+            '/joint_states@sensor_msgs/msg/JointState[gz.msgs.Model',
         ]),
 
-        # base_link -> lidar_link (same numbers as in model.sdf)
-        Node(package='tf2_ros', executable='static_transform_publisher', arguments=[
-            '--x', '0.08', '--y', '0', '--z', '0.075',
-            '--frame-id', 'base_link', '--child-frame-id', 'lidar_link']),
+        # Robot frames from the URDF: base_link -> lidar_link, camera_link, wheels (and the RobotModel in RViz)
+        IncludeLaunchDescription(PythonLaunchDescriptionSource(os.path.join(share, 'launch', 'rsp.launch.py'))),
 
         # RViz with the Phase 5 setup
         Node(package='rviz2', executable='rviz2', condition=IfCondition(LaunchConfiguration('rviz')),
@@ -1939,7 +2067,7 @@ def generate_launch_description():
         DeclareLaunchArgument('headless', default_value='false'),
         DeclareLaunchArgument('rviz', default_value='true'),
 
-        # Gazebo + bridge + static transform (no RViz here, we start the mapping one below)
+        # Gazebo + bridge + robot frames (no RViz here, we start the mapping one below)
         # GroupAction keeps the included sim launch's rviz:=false from leaking into this file
         GroupAction([
             IncludeLaunchDescription(
@@ -2059,7 +2187,7 @@ ros2 run my_robot sim_keyboard
 ![RViz opened by the launch file](media/p9_launch_rviz.png)
 
 ![Gazebo opened by the launch file](media/p9_launch_gazebo.png)
-*One command opened Gazebo, the bridge, the static transform, Nav2 and RViz.*
+*One command opened Gazebo, the bridge, `robot_state_publisher`, Nav2 and RViz.*
 
 ### What we tested
 - `nav.launch.py` (without windows): Nav2 started, AMCL found the robot, a goal at 6 m / 4 m
@@ -2082,7 +2210,8 @@ ros2 run my_robot sim_keyboard
 |---|---|
 | `Package 'my_robot' not found` | Did not run `source ~/ros2_ws/install/setup.bash` |
 | `file not found: .../share/my_robot/worlds/room_world.sdf` | `data_files` not added to `setup.py`, or not rebuilt |
-| Gazebo cannot find the robot | The world's `<uri>` path still has `YOUR_USER` in it |
+| Gazebo cannot find the robot (`Unable to find uri[file:///home/YOUR_USER/...]`) | The world's `<uri>` path still has `YOUR_USER` in it |
+| `urdf/my_robot.urdf` not found by `rsp.launch.py` | `urdf/` is missing from `data_files` in `setup.py`, or the package was not rebuilt |
 | Gazebo window crashes on start | An old Gazebo server is still running: `pkill -f "gz sim"`, then launch again |
 | Two copies of everything | Terminals from earlier phases are still running (bridge, Nav2, RViz). Close them first. |
 
@@ -2121,4 +2250,5 @@ The screen shows RViz2 (map, LiDAR scan and the robot's camera panel) on the lef
 - **Everything is a real screen capture** of the real Gazebo, RViz2 and terminal windows on one machine (`ffmpeg` screen recording and window screenshots). The yellow numbered labels, the caption bar and the title cards were added afterwards.
 - **Scripted so that it could be recorded:** the keys in the Phase 4 and 5 GIFs were typed into the real `sim_keyboard` node by a script; the mapping drive used `auto_drive.py` (Option A in Phase 6); the Nav2 goals were real mouse clicks on **2D Goal Pose** sent through the X server.
 - **Names:** the saved map in the screenshots is `room_map_v2` (to keep your own `room_map`), and the RViz windows in Phases 6 and 7 use `demo_mapping.rviz` / `demo_nav.rviz`, which are `mapping.rviz` / `nav.rviz` plus the camera panel.
+- **URDF switch:** the guide first used an SDF robot and was later switched to the URDF. The screenshots in Phases 2 to 5 were retaken. The Phase 6, 7 and 9 screenshots, the GIFs and `demo.mp4` were recorded with the earlier SDF robot (same robot, same behavior), so their RViz window has no RobotModel display.
 - **Speed:** the mapping GIF is 5x, the Nav2 GIFs are 2x; the video says its speed in each caption.
