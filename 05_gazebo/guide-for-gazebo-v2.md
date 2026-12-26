@@ -1570,6 +1570,10 @@ This creates `room_map_clean.pgm` and `room_map_clean.yaml`. Use `room_map_clean
 └─────────────────────────────────────────────────────────────┘
 ```
 
+### Nav2 at a glance (one picture)
+![Diagram: the full Nav2 architecture, from sensors to robot motion](media/p7_nav2_architecture.png)
+*Sensors and TF feed the Nav2 servers. The BT Navigator runs the planner, controller and recovery behaviors, and the result leaves as `/cmd_vel`. The bottom row shows the 5 steps of one navigation, which is what you do in Step 5 and Step 6 below.*
+
 ### The parts of Nav2 (what each one does)
 | Part | Job |
 |---|---|
