@@ -6,6 +6,7 @@
 > - Terminal pictures are real terminal windows. The title bar says which terminal it is (`Terminal 2 — Bridge`).
 > - In the Gazebo and RViz pictures the **yellow numbered labels were added afterwards**; everything else is the real window.
 > - **Watch the whole thing first:** [`media/demo.mp4`](media/demo.mp4) (1 min 53 s: map with SLAM, save the map, Nav2 goal, new obstacle, re-plan).
+> - **Overview (NotebookLM):** [open the notebook](https://notebooklm.link.google/WWoLytlBR8KX)
 > - How the media were made, and what was scripted: see the last section.
 
 ---
@@ -115,11 +116,11 @@ mkdir -p urdf worlds launch config
 touch urdf/my_robot.urdf worlds/obstacle_world.sdf
 ```
 
-Check that both files exist:
+Check that all four folders exist:
 ```bash
-ls urdf worlds
+ls ~/ros2_ws/src/my_robot
 ```
-You should see `my_robot.urdf` and `obstacle_world.sdf`. You fill them with code in Phase 2 and Phase 3.
+You should see `config`, `launch`, `urdf` and `worlds` (next to `my_robot`, `package.xml`, `setup.py`...). If one is missing, run the `mkdir -p` line above again. `urdf/` and `worlds/` also hold `my_robot.urdf` and `obstacle_world.sdf`, which you fill with code in Phase 2 and Phase 3.
 
 ### Folder structure for Gazebo
 ```
@@ -517,8 +518,9 @@ children. `gz sdf --check` must end with `Valid.`
 ```
 
 ### Step 1 — `worlds/obstacle_world.sdf`
-Create the file if it does not exist yet (the `worlds` folder was made in Phase 0):
+Create the file if it does not exist yet. The `mkdir -p` makes the `worlds` folder if you skipped it in Phase 0:
 ```bash
+mkdir -p ~/ros2_ws/src/my_robot/worlds
 touch ~/ros2_ws/src/my_robot/worlds/obstacle_world.sdf
 ```
 
@@ -874,6 +876,7 @@ What it looks like (Gazebo on top, the keyboard node in Terminal 4 below):
 
 ### Step 1 — The robot frames (launch file)
 ```bash
+mkdir -p ~/ros2_ws/src/my_robot/launch
 touch ~/ros2_ws/src/my_robot/launch/rsp.launch.py
 ```
 
@@ -903,6 +906,7 @@ Instead of clicking through RViz menus, we load a ready-made setup. It has a Gri
 LaserScan (`/scan`), Camera (`/camera/image_raw`) and RobotModel (the 3D robot) display, with Fixed Frame `odom`.
 
 ```bash
+mkdir -p ~/ros2_ws/src/my_robot/config
 touch ~/ros2_ws/src/my_robot/config/gazebo.rviz
 ```
 
@@ -1133,6 +1137,7 @@ Driving with the keyboard while watching RViz (the red line and the camera pictu
 
 ### Step 1 — Create the room world
 ```bash
+mkdir -p ~/ros2_ws/src/my_robot/worlds
 touch ~/ros2_ws/src/my_robot/worlds/room_world.sdf
 ```
 
@@ -1225,6 +1230,7 @@ sed -i 's/minimum_travel_heading: 0.5/minimum_travel_heading: 0.2/' slam_params.
 
 ### Step 3 — RViz setup for mapping
 ```bash
+mkdir -p ~/ros2_ws/src/my_robot/config
 touch ~/ros2_ws/src/my_robot/config/mapping.rviz
 ```
 
@@ -1471,6 +1477,7 @@ If your map is messy and you want to move on, generate a perfect map of this roo
 dimensions. It uses the same origin convention (robot start = `(0, 0)`).
 
 ```bash
+mkdir -p ~/ros2_ws/src/my_robot/config
 touch ~/ros2_ws/src/my_robot/config/make_clean_map.py
 ```
 
@@ -1597,6 +1604,7 @@ sed -i '0,/    base_frame_id: "base_link"/s//    base_frame_id: "base_link"\n   
 
 ### Step 2 — RViz setup for navigation
 ```bash
+mkdir -p ~/ros2_ws/src/my_robot/config
 touch ~/ros2_ws/src/my_robot/config/nav.rviz
 ```
 
@@ -1998,6 +2006,7 @@ setup(
 
 ### Step 2 — Create the launch files
 ```bash
+mkdir -p ~/ros2_ws/src/my_robot/launch
 touch ~/ros2_ws/src/my_robot/launch/sim.launch.py
 touch ~/ros2_ws/src/my_robot/launch/rsp.launch.py   # already made in Phase 5
 touch ~/ros2_ws/src/my_robot/launch/mapping.launch.py
